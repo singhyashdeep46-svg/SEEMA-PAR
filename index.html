@@ -182,6 +182,7 @@ dialog[open]{transform:none;opacity:1}@starting-style{dialog[open]{transform:sca
 .cats button[aria-expanded=true] img{transform:scale(1.06)}
 @media(hover:hover) and (pointer:fine){.cats button:hover img{transform:scale(1.06)}}
 #order select{width:100%;min-height:48px;font:inherit;background:var(--field);color:var(--ink);border:0;border-bottom:1px solid var(--strong);border-radius:0;padding:0 16px}#order option{background:var(--card);color:var(--ink)}.track5{display:flex;gap:4px;margin:10px 0}.track5 i{flex:1;height:4px;background:var(--line);transition:background-color 300ms ease}.track5 i.on{background:var(--acc)}.msg{margin:10px 0;padding:10px 12px;background:var(--field);border-left:3px solid var(--acc)}
+.authtabs{display:flex;margin-bottom:8px}.authtabs button{flex:1;justify-content:center;background:none;color:var(--mute);border-bottom:2px solid var(--line)}.authtabs [aria-pressed=true]{color:var(--ink);border-color:var(--acc);font-weight:600}#af label{display:block;text-align:left}#af label[hidden],#af .cell[hidden]{display:none}#af .link{display:block;background:none;color:var(--link);min-height:36px;padding:8px 0;margin:0;text-align:left;font-size:13px}#af .link[hidden]{display:none}.banner{width:100%;margin-top:12px;justify-content:flex-start;background:var(--card);color:var(--ink);border-left:3px solid var(--acc)}.banner[hidden]{display:none}
 </style>
 <script>try{const t=JSON.parse(localStorage.getItem('theme'));if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>#profilev label{display:block;margin-top:10px}#profilev [aria-pressed=true]{background:var(--acc);color:#fff}</style>
@@ -539,6 +540,13 @@ $('order').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;if(!cart.
   cart=[];save();render();$('sheet').close();location.hash='orders';toast('Order placed: '+oid.slice(0,8));track()}
  catch(x){toast('Order not placed. Check your internet and try again.')}
  if(btn)btn.disabled=false};
+// confirmation sheet for order actions
+const cf=el('dialog');cf.setAttribute('aria-label','Please confirm');document.body.append(cf);
+function ask(title,text,yes,run,reasons){const why=el('select');why.setAttribute('aria-label','Reason');(reasons||[]).forEach(r=>why.append(new Option(r,r)));why.style.cssText='width:100%;min-height:48px;font:inherit';
+ const ok=el('button',yes,'wide'),no=el('button','Keep as it is','wide ghost');no.onclick=()=>cf.close();ok.onclick=async()=>{ok.disabled=true;await run(why.value);cf.close()};
+ const h=el('h2',title);h.style.marginTop='16px';cf.replaceChildren(h,el('p',text,'mute'),...(reasons?[why]:[]),ok,no);cf.showModal()}
+async function act(order_id,act,detail){try{const r=await fetch(API+'rpc/customer_action',{method:'POST',headers:H,body:JSON.stringify({order_id,act,detail})});if(!r.ok)throw 0;
+ toast(await r.json()?'Done. We can see your reply.':'The order has changed. Check its status.');last='';await track()}catch(e){toast('Not sent. Check your internet and try again.')}}
 // live order status
 const status=el('div');status.setAttribute('aria-live','polite');$('ordersv').querySelector('.top').after(status);
 const STEPS=['new','confirmed','bought','shipped','delivered'],NAMES=['Placed','Confirmed','Bought','On the way','Delivered'];
@@ -546,14 +554,19 @@ const tab=document.querySelectorAll('nav button')[3],dot=el('b');tab.append(dot)
 let last='';
 async function track(){const ids=read('orders',[]).map(o=>o.id).filter(Boolean);if(!ids.length)return status.replaceChildren();
  try{const r=await fetch(API+'rpc/track_order',{method:'POST',headers:H,body:JSON.stringify({ids}),cache:'no-store'});if(!r.ok)throw 0;
-  const rows=await r.json(),sig=JSON.stringify(rows.map(o=>[o.id,o.status,o.note,o.final]).sort());
+  const rows=await r.json(),sig=JSON.stringify(rows.map(o=>[o.id,o.status,o.note,o.final,o.accepted]).sort());
   if(location.hash==='#orders'){put('seen',sig);dot.textContent=''}else if(sig!==read('seen','')&&rows.some(o=>o.status!=='new'||o.note||o.final!=null))dot.textContent='!';
   if(sig===last)return;last=sig;
   status.replaceChildren(...rows.map(o=>{const d=el('div','','box'),n=STEPS.indexOf(o.status),bar=el('div','','track5');
    d.append(el('strong',`Order ${o.id.slice(0,8)} · ${n<0?'Cancelled':NAMES[n]}`));
    if(n>=0){STEPS.forEach((s,k)=>bar.append(el('i','',k<=n?'on':'')));d.append(bar)}
    if(o.final!=null)d.append(el('div','Final amount: '+rs(o.final)));if(o.note)d.append(el('p',o.note,'msg'));
-   const a=el('a','Ask about this order','btn wide ghost');a.href='https://wa.me/9779769620199?text='+encodeURIComponent('Question about order '+o.id.slice(0,8));a.target='_blank';a.rel='noopener';d.append(a);return d}))}
+   const a=el('a','Ask about this order','btn wide ghost');a.href='https://wa.me/9779769620199?text='+encodeURIComponent('Question about order '+o.id.slice(0,8));a.target='_blank';a.rel='noopener';d.append(a);
+   const early=o.status==='new'||o.status==='confirmed',btn=(t,c,fn)=>{const b=el('button',t,c);b.type='button';b.onclick=fn;d.append(b)};
+   if(early&&o.final!=null){if(o.accepted===o.final)d.append(el('div','You accepted this price.','mute'));else btn('Accept '+rs(o.final),'wide',()=>ask('Accept this price?',`Final amount ${rs(o.final)}.`,'Yes, accept',()=>act(o.id,'accept',String(o.final))))}
+   if(o.status==='shipped')btn('I received my parcel','wide',()=>ask('Parcel received?','Confirm only after you have it in hand.','Yes, received',()=>act(o.id,'received')));
+   if(early)btn('Cancel order','wide ghost',()=>ask('Cancel this order?','This cannot be undone.','Yes, cancel order',why=>act(o.id,'cancel',why),['Changed my mind','Price too high','Ordered by mistake','Taking too long']));
+   return d}))}
  catch(e){if(!last)status.replaceChildren(el('p','Couldn’t check order status. Retrying…','mute'))}}
 addEventListener('hashchange',track);document.addEventListener('visibilitychange',()=>document.hidden||track());setInterval(()=>document.hidden||track(),15000);track();
 // profile extras
@@ -562,6 +575,32 @@ const link=(t,href)=>{const a=el('a',t,'btn wide ghost');a.href=href;a.target='_
 const shareApp=el('button','Share this app','ghost wide');shareApp.onclick=async()=>{const url=location.origin+location.pathname;try{if(navigator.share)await navigator.share({url});else{await navigator.clipboard.writeText(url);toast('Link copied')}}catch(e){}};
 const mine=el('button','Track my orders','ghost wide');mine.onclick=()=>location.hash='orders';
 $('profilev').querySelector('.top').after(card('Orders',mine),card('Parcel charges by province',rateList),card('Contact us',link('WhatsApp +977 9769620199','https://wa.me/9779769620199'),link('Call us','tel:+9779769620199'),shareApp));}
+
+{const f=$('af'),go=f.querySelector('button[value=in]'),cellOf=i=>i.closest('.cell')||i;
+f.querySelector('button[value=up]')?.remove();
+const tabs=el('div','','authtabs');
+const extra=(label,attrs)=>{const l=el('label',label,'mute'),i=el('input');Object.assign(i,attrs);l.append(i);return[l,i]};
+const [phoneL,phone]=extra('Mobile number',{type:'tel',autocomplete:'tel',pattern:'(\\+?977[ \\-]?)?9[678][0-9]{8}',title:'A 10 digit Nepali mobile number'});
+const [againL,again]=extra('Type the password again',{type:'password',autocomplete:'new-password'});
+cellOf($('ae')).before(phoneL);cellOf($('ap')).after(againL);
+const show=el('button','Show password','link');show.type='button';show.onclick=()=>{const t=$('ap').type==='password'?'text':'password';$('ap').type=again.type=t;show.textContent=t==='text'?'Hide password':'Show password'};
+againL.after(show);
+const forgot=el('a','Forgot password? Message us','link');forgot.href='https://wa.me/9779769620199?text='+encodeURIComponent('I forgot my SeemaPaar password. My email is ');forgot.target='_blank';forgot.rel='noopener';show.after(forgot);
+let up=false;
+const mode=v=>{up=v;cellOf($('an')).hidden=phoneL.hidden=againL.hidden=!v;forgot.hidden=v;
+ $('an').required=phone.required=again.required=v;$('ap').autocomplete=v?'new-password':'current-password';
+ go.value=v?'up':'in';go.firstChild.textContent=v?'Create account':'Log in';$('am').textContent='';
+ [...tabs.children].forEach((b,n)=>b.setAttribute('aria-pressed',String(!!n===v)))};
+['Log in','Sign up'].forEach((t,n)=>{const b=el('button',t);b.type='button';b.onclick=()=>mode(!!n);tabs.append(b)});
+f.prepend(tabs);mode(false);
+const base=f.onsubmit;f.onsubmit=e=>{e.preventDefault();if(up&&$('ap').value!==again.value){$('am').textContent='The two passwords don’t match.';return}
+ if(up){try{localStorage.setItem('me',JSON.stringify([$('an').value.trim(),phone.value.trim()]))}catch(x){}$('who').value=$('an').value.trim();$('tel').value=phone.value.trim()}
+ base?.(e)};
+// active order banner on the home screen
+const src=$('ordersv').querySelector('[aria-live]'),banner=el('button','','banner');banner.hidden=true;banner.onclick=()=>location.hash='orders';
+$('home').querySelector('.brand')?.after(banner);
+const paint=()=>{const t=[...src.querySelectorAll('.box>strong')].map(x=>x.textContent).find(x=>!/Delivered|Cancelled/.test(x));banner.hidden=!t;banner.textContent=t?t+' →':''};
+new MutationObserver(paint).observe(src,{childList:true});paint();}
 </script>
 </body>
 </html>
