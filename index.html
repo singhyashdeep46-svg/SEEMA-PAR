@@ -537,7 +537,7 @@ $('order').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;if(!cart.
  oid=crypto.randomUUID();const body={id:oid,name:$('who').value.trim(),phone:$('tel').value.trim(),province:prov.value,address:compose(),items:cart,total:total(),delivery:fee()};
  try{const r=await fetch(API+'orders',{method:'POST',headers:{...H,Prefer:'return=minimal'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});if(!r.ok)throw 0;
   prev(e);const all=read('orders',[]);if(all[0]){all[0].id=oid;put('orders',all)}
-  cart=[];save();render();$('sheet').close();location.hash='orders';toast('Order placed: '+oid.slice(0,8));track()}
+  cart=[];save();render();$('sheet').close();location.hash='orders';await track();toast('Order placed'+(nums[oid]?': '+nums[oid]:''))}
  catch(x){toast('Order not placed. Check your internet and try again.')}
  if(btn)btn.disabled=false};
 // confirmation sheet for order actions
@@ -551,17 +551,17 @@ async function act(order_id,act,detail){try{const r=await fetch(API+'rpc/custome
 const status=el('div');status.setAttribute('aria-live','polite');$('ordersv').querySelector('.top').after(status);
 const STEPS=['new','confirmed','bought','shipped','delivered'],NAMES=['Placed','Confirmed','Bought','On the way','Delivered'];
 const tab=document.querySelectorAll('nav button')[3],dot=el('b');tab.append(dot);
-let last='';
+let last='';const nums={};
 async function track(){const ids=read('orders',[]).map(o=>o.id).filter(Boolean);if(!ids.length)return status.replaceChildren();
  try{const r=await fetch(API+'rpc/track_order',{method:'POST',headers:H,body:JSON.stringify({ids}),cache:'no-store'});if(!r.ok)throw 0;
-  const rows=await r.json(),sig=JSON.stringify(rows.map(o=>[o.id,o.status,o.note,o.final,o.accepted]).sort());
+  const rows=await r.json();rows.forEach(o=>nums[o.id]='SP-'+o.order_no);const sig=JSON.stringify(rows.map(o=>[o.id,o.status,o.note,o.final,o.accepted]).sort());
   if(location.hash==='#orders'){put('seen',sig);dot.textContent=''}else if(sig!==read('seen','')&&rows.some(o=>o.status!=='new'||o.note||o.final!=null))dot.textContent='!';
   if(sig===last)return;last=sig;
   status.replaceChildren(...rows.map(o=>{const d=el('div','','box'),n=STEPS.indexOf(o.status),bar=el('div','','track5');
-   d.append(el('strong',`Order ${o.id.slice(0,8)} · ${n<0?'Cancelled':NAMES[n]}`));
+   d.append(el('strong',`SP-${o.order_no} · ${n<0?'Cancelled':NAMES[n]}`));
    if(n>=0){STEPS.forEach((s,k)=>bar.append(el('i','',k<=n?'on':'')));d.append(bar)}
    if(o.final!=null)d.append(el('div','Final amount: '+rs(o.final)));if(o.note)d.append(el('p',o.note,'msg'));
-   const a=el('a','Ask about this order','btn wide ghost');a.href='https://wa.me/9779769620199?text='+encodeURIComponent('Question about order '+o.id.slice(0,8));a.target='_blank';a.rel='noopener';d.append(a);
+   const a=el('a','Ask about this order','btn wide ghost');a.href='https://wa.me/9779769620199?text='+encodeURIComponent('Question about order SP-'+o.order_no);a.target='_blank';a.rel='noopener';d.append(a);
    const early=o.status==='new'||o.status==='confirmed',btn=(t,c,fn)=>{const b=el('button',t,c);b.type='button';b.onclick=fn;d.append(b)};
    if(early&&o.final!=null){if(o.accepted===o.final)d.append(el('div','You accepted this price.','mute'));else btn('Accept '+rs(o.final),'wide',()=>ask('Accept this price?',`Final amount ${rs(o.final)}.`,'Yes, accept',()=>act(o.id,'accept',String(o.final))))}
    if(o.status==='shipped')btn('I received my parcel','wide',()=>ask('Parcel received?','Confirm only after you have it in hand.','Yes, received',()=>act(o.id,'received')));
