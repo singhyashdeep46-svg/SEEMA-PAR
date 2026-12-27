@@ -547,6 +547,10 @@ function ask(title,text,yes,run,reasons){const why=el('select');why.setAttribute
  const h=el('h2',title);h.style.marginTop='16px';cf.replaceChildren(h,el('p',text,'mute'),...(reasons?[why]:[]),ok,no);cf.showModal()}
 async function act(order_id,act,detail){try{const r=await fetch(API+'rpc/customer_action',{method:'POST',headers:H,body:JSON.stringify({order_id,act,detail})});if(!r.ok)throw 0;
  toast(await r.json()?'Done. We can see your reply.':'The order has changed. Check its status.');last='';await track()}catch(e){toast('Not sent. Check your internet and try again.')}}
+function payQR(o){const img=el('img'),close=el('button','Close','wide ghost'),proof=el('a','Send payment screenshot','btn wide');
+ img.alt='SeemaPaar payment QR code';img.src='qr.png';img.style.cssText='display:block;width:100%;max-width:280px;margin:12px auto;background:#fff';img.onerror=()=>img.replaceWith(el('p','The QR isn’t available. Message us to pay.'));
+ proof.href='https://wa.me/9779769620199?text='+encodeURIComponent('Payment screenshot for order SP-'+o.order_no);proof.target='_blank';proof.rel='noopener';close.onclick=()=>cf.close();
+ const h=el('h2','Pay for SP-'+o.order_no);h.style.marginTop='16px';cf.replaceChildren(h,el('p',o.final!=null?'Amount: '+rs(o.final):'Check the amount with us before paying.'),img,proof,close);cf.showModal()}
 // live order status
 const status=el('div');status.setAttribute('aria-live','polite');$('ordersv').querySelector('.top').after(status);
 const STEPS=['new','confirmed','bought','shipped','delivered'],NAMES=['Placed','Confirmed','Bought','On the way','Delivered'];
@@ -565,6 +569,7 @@ async function track(){const ids=read('orders',[]).map(o=>o.id).filter(Boolean);
    const early=o.status==='new'||o.status==='confirmed',btn=(t,c,fn)=>{const b=el('button',t,c);b.type='button';b.onclick=fn;d.append(b)};
    if(early&&o.final!=null){if(o.accepted===o.final)d.append(el('div','You accepted this price.','mute'));else btn('Accept '+rs(o.final),'wide',()=>ask('Accept this price?',`Final amount ${rs(o.final)}.`,'Yes, accept',()=>act(o.id,'accept',String(o.final))))}
    if(o.status==='shipped')btn('I received my parcel','wide',()=>ask('Parcel received?','Confirm only after you have it in hand.','Yes, received',()=>act(o.id,'received')));
+   if(o.status!=='cancelled'&&o.status!=='delivered'&&(o.final!=null||o.status==='confirmed'))btn('Pay with QR','wide',()=>payQR(o));
    if(early)btn('Cancel order','wide ghost',()=>ask('Cancel this order?','This cannot be undone.','Yes, cancel order',why=>act(o.id,'cancel',why),['Changed my mind','Price too high','Ordered by mistake','Taking too long']));
    return d}))}
  catch(e){if(!last)status.replaceChildren(el('p','Couldn’t check order status. Retrying…','mute'))}}
@@ -601,6 +606,13 @@ const src=$('ordersv').querySelector('[aria-live]'),banner=el('button','','banne
 $('home').querySelector('.brand')?.after(banner);
 const paint=()=>{const t=[...src.querySelectorAll('.box>strong')].map(x=>x.textContent).find(x=>!/Delivered|Cancelled/.test(x));banner.hidden=!t;banner.textContent=t?t+' →':''};
 new MutationObserver(paint).observe(src,{childList:true});paint();}
+
+{const hist=$('history');
+const addDelete=()=>hist.querySelectorAll(':scope>.box:not([data-del])').forEach(d=>{d.dataset.del=1;const b=el('button','Delete from history','ghost wide');let sure;
+ b.onclick=()=>{if(!sure){b.textContent='Tap again. Tracking for it stops too';sure=setTimeout(()=>{sure=0;b.textContent='Delete from history'},4000);return}
+  try{const all=JSON.parse(localStorage.getItem('orders'))||[];all.splice([...hist.querySelectorAll(':scope>.box')].indexOf(d),1);localStorage.setItem('orders',JSON.stringify(all));d.remove();toast('Deleted')}catch(e){toast('Couldn’t delete')}};
+ d.append(b)});
+new MutationObserver(addDelete).observe(hist,{childList:true});addDelete();}
 </script>
 </body>
 </html>
